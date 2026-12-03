@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Slurm 服务器资源实时监控</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部状态栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+            <rect x="9" y="9" width="6" height="6" rx="1"></rect>
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 id="page-title">Slurm 服务器资源实时监控</h1>
+            <span id="source-badge" class="pill pill-mono" title="采集数据源">--</span>
+            <span id="demo-badge" class="pill pill-demo hidden" title="当前使用内置离线演示数据">演示模式</span>
+          </div>
+          <div class="brand-sub">
+            <span id="health-badge" class="health-badge health-loading">
+              <span class="health-dot"></span>
+              <span id="health-text">正在连接...</span>
+            </span>
+            <span class="meta-sep">·</span>
+            <span class="meta-item">采集时间: <strong id="collected-at" class="num">--:--:--</strong></span>
+            <span class="meta-sep">·</span>
+            <span class="meta-item">耗时: <strong id="collection-duration" class="num">-- ms</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="countdown-box" id="countdown-box" title="自动刷新倒计时">
+          <svg class="countdown-ring" viewBox="0 0 28 28" width="26" height="26" aria-hidden="true">
+            <circle class="ring-track" cx="14" cy="14" r="11"></circle>
+            <circle class="ring-progress" id="countdown-ring-arc" cx="14" cy="14" r="11"></circle>
+          </svg>
+          <span id="countdown-text" class="num">下次刷新: --s</span>
+        </div>
+
+        <button type="button" id="btn-toggle-pause" class="btn btn-secondary" title="暂停或恢复自动刷新">
+          <svg id="icon-pause" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+          <span id="btn-pause-label">暂停刷新</span>
+        </button>
+
+        <button type="button" id="btn-refresh" class="btn btn-primary" title="立即触发服务器采集并刷新">
+          <svg id="icon-refresh" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+          <span id="btn-refresh-label">立即刷新</span>
+        </button>
+
+        <button type="button" id="btn-theme" class="btn btn-icon" title="切换英伟达白绿 / 碳黑暗色主题" aria-label="切换主题">
+          <svg id="icon-sun" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+          <svg id="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 异常 / 缓存回退横幅 -->
+    <div id="alert-banner" class="alert-banner hidden" role="alert">
+      <div class="alert-banner-left">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <div>
+          <strong id="alert-title">数据采集异常</strong>
+          <span id="alert-detail">--</span>
+        </div>
+      </div>
+      <button type="button" id="btn-alert-retry" class="btn btn-sm btn-alert">立即重试</button>
+    </div>
+
+    <!-- 主内容区 -->
+    <main class="dashboard-main">
+      <!-- 第一屏：核心节点水位卡片 + 实时趋势折线图 -->
+      <section class="overview-grid" aria-label="核心节点水位与历史趋势">
+        <!-- Slurm 计算节点卡片 -->
+        <article class="card node-card" id="compute-card">
+          <div class="card-header">
+            <div class="node-title-group">
+              <div class="node-icon node-icon-compute" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="7" rx="2"></rect>
+                  <rect x="2" y="14" width="20" height="7" rx="2"></rect>
+                  <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
+                  <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
+                </svg>
+              </div>
+              <div>
+                <div class="card-title-row">
+                  <h2 id="compute-node-name">compute-1</h2>
+                  <span class="node-role-tag">Slurm 计算节点</span>
+                </div>
+                <div class="node-uptime" id="compute-uptime">--</div>
+              </div>
+            </div>
+            <span id="compute-state-badge" class="status-pill status-neutral">--</span>
+          </div>
+
+          <div class="metric-block">
+            <div class="metric-label-row">
+              <span class="metric-label">计算核分配 (Alloc / Total)</span>
+              <span class="metric-value-lg num">
+                <strong id="compute-cpu-alloc">--</strong>
+                <span class="muted">/ <span id="compute-cpu-total">--</span> 核</span>
+                <span id="compute-cpu-pct" class="pct-tag">--%</span>
+              </span>
+            </div>
+            <div class="progress-track">
+              <div id="compute-cpu-bar" class="progress-fill fill-nv-green" style="width: 0%"></div>
+            </div>
+            <div class="sub-metrics-grid cols-3">
+              <div class="mini-stat" id="compute-free-stat">
+                <span class="mini-stat-label">空闲核数</span>
+                <span id="compute-cpu-free" class="mini-stat-val num">-- 核</span>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-stat-label">1m Load</span>
+                <span id="compute-cpu-load" class="mini-stat-val num">--</span>
+              </div>
+              <div class="mini-stat mini-stat-accent" title="按当前空闲核数比例折算的单次并发建议核数">
+                <span class="mini-stat-label">40% 建议申核</span>
+                <span id="compute-rec-cores" class="mini-stat-val num">-- 核</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="metric-block">
+            <div class="metric-label-row">
+              <span class="metric-label">内存分配 (Slurm 已申请 / 总物理)</span>
+              <span class="metric-value-md num">
+                <strong id="compute-mem-alloc">--</strong>
+                <span class="muted">/ <span id="compute-mem-total">--</span> GB</span>
+                <span id="compute-mem-pct" class="pct-tag">--%</span>
+              </span>
+            </div>
+            <div class="progress-track">
+              <div id="compute-mem-bar" class="progress-fill fill-teal" style="width: 0%"></div>
+            </div>
+            <div class="mem-detail-row">
+              <span class="mem-chip">未分配: <strong id="compute-mem-unalloc" class="num">-- GB</strong></span>
+              <span id="compute-mem-free-chip" class="mem-chip" title="计算节点操作系统当前真实剩余空闲物理内存 (FreeMem)">
+                OS 空闲 FreeMem: <strong id="compute-mem-free" class="num">-- GB</strong>
+              </span>
+            </div>
+          </div>
+
+          <div class="card-footer-stats">
+            <button type="button" class="footer-stat-btn" id="quick-filter-running" title="点击筛选 Slurm 运行中任务">
+              <span class="dot dot-green"></span>
+              <span>运行中</span>
+              <strong id="slurm-running-jobs" class="num">--</strong>
+            </button>
+            <button type="button" class="footer-stat-btn" id="quick-filter-pending" title="点击筛选 Slurm 排队中任务">
+              <span class="dot dot-amber"></span>
+              <span>排队等待</span>
+              <strong id="slurm-pending-jobs" class="num">--</strong>
+            </button>
+            <div class="footer-stat-static">
+              <span class="dot dot-nv-green"></span>
+              <span>活跃用户</span>
+              <strong id="active-users-count" class="num">--</strong>
+            </div>
+          </div>
+        </article>
+
+        <!-- 登录节点卡片 -->
+        <article class="card node-card" id="login-card">
+          <div class="card-header">
+            <div class="node-title-group">
+              <div class="node-icon node-icon-login" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 17 10 11 4 5"></polyline>
+                  <line x1="12" y1="19" x2="20" y2="19"></line>
+                </svg>
+              </div>
+              <div>
+                <div class="card-title-row">
+                  <h2 id="login-node-name">login-1</h2>
+                  <span class="node-role-tag">登录节点</span>
+                </div>
+                <div class="node-uptime" id="login-uptime">--</div>
+              </div>
+            </div>
+            <div class="header-badges">
+              <span id="login-heavy-warning" class="status-pill status-warn hidden" title="登录节点实时负载偏高或存在高 CPU 直跑进程">高负载提醒</span>
+              <span id="login-state-badge" class="status-pill status-neutral">--</span>
+            </div>
+          </div>
+
+          <div class="metric-block">
+            <div class="metric-label-row">
+              <span class="metric-label">实时折算核占用 (Used / Total)</span>
+              <span class="metric-value-lg num">
+                <strong id="login-cpu-used">--</strong>
+                <span class="muted">/ <span id="login-cpu-total">--</span> 核</span>
+                <span id="login-cpu-pct" class="pct-tag">--%</span>
+              </span>
+            </div>
+            <div class="progress-track">
+              <div id="login-cpu-bar" class="progress-fill fill-amber" style="width: 0%"></div>
+            </div>
+            <div class="sub-metrics-grid cols-3">
+              <div class="mini-stat" id="login-load-1m-stat">
+                <span class="mini-stat-label">Load 1m</span>
+                <span id="login-load-1m" class="mini-stat-val num">--</span>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-stat-label">Load 5m</span>
+                <span id="login-load-5m" class="mini-stat-val num">--</span>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-stat-label">Load 15m</span>
+                <span id="login-load-15m" class="mini-stat-val num">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="metric-block">
+            <div class="metric-label-row">
+              <span class="metric-label">内存使用 (已用 / 总物理)</span>
+              <span class="metric-value-md num">
+                <strong id="login-mem-used">--</strong>
+                <span class="muted">/ <span id="login-mem-total">--</span> GB</span>
+                <span id="login-mem-pct" class="pct-tag">--%</span>
+              </span>
+            </div>
+            <div class="progress-track">
+              <div id="login-mem-bar" class="progress-fill fill-emerald" style="width: 0%"></div>
+            </div>
+            <div class="mem-detail-row">
+              <span id="login-mem-avail-chip" class="mem-chip">
+                可用内存 (MemAvailable): <strong id="login-mem-avail" class="num">-- GB</strong>
+              </span>
+              <span class="mem-chip">
+                OS Free: <strong id="login-mem-os-free" class="num">-- GB</strong>
+              </span>
+            </div>
+          </div>
+
+          <div class="card-footer-stats">
+            <button type="button" class="footer-stat-btn" id="quick-filter-login" title="点击筛选登录节点直跑任务">
+              <span class="dot dot-orange"></span>
+              <span>登录直跑任务</span>
+              <strong id="login-task-count" class="num">--</strong>
+            </button>
+            <div class="footer-stat-static">
+              <span class="dot dot-amber"></span>
+              <span>重负载用户</span>
+              <strong id="login-heavy-users-count" class="num">--</strong>
+            </div>
+          </div>
+        </article>
+
+        <!-- 历史负载趋势图 -->
+        <article class="card chart-card">
+          <div class="card-header chart-header">
+            <div>
+              <div class="card-title-row">
+                <h2>历史负载趋势</h2>
+                <span id="history-point-count" class="count-chip num">0 个采样点</span>
+              </div>
+              <div class="chart-subtitle" id="history-time-range">等待历史数据加载...</div>
+            </div>
+            <div class="chart-legend" id="chart-legend" role="group" aria-label="趋势图例开关">
+              <button type="button" class="legend-item active" data-series="compute_cpu">
+                <span class="legend-swatch swatch-nv-green"></span>compute 核
+              </button>
+              <button type="button" class="legend-item active" data-series="compute_mem">
+                <span class="legend-swatch swatch-teal"></span>compute 内存
+              </button>
+              <button type="button" class="legend-item active" data-series="login_cpu">
+                <span class="legend-swatch swatch-amber"></span>login CPU
+              </button>
+              <button type="button" class="legend-item active" data-series="login_mem">
+                <span class="legend-swatch swatch-slate"></span>login 内存
+              </button>
+            </div>
+          </div>
+
+          <div class="chart-stage" id="chart-stage">
+            <svg id="trend-svg" class="trend-svg" viewBox="0 0 640 236" aria-label="服务器资源历史趋势折线图"></svg>
+            <div id="chart-empty" class="chart-empty hidden">暂无历史采样点，等待首次采集...</div>
+            <div id="chart-tooltip" class="chart-tooltip hidden" role="status" aria-live="polite"></div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 第二屏：左/上 工程师资源排行 + 右/下 实时任务明细 -->
+      <section class="detail-grid" aria-label="工程师资源占用与任务明细">
+        <!-- 工程师资源占用排行 -->
+        <aside class="card users-panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2>谁在占资源</h2>
+              <span id="users-count-badge" class="count-chip num">0 人</span>
+            </div>
+            <div class="user-sort-switch" role="group" aria-label="用户排序方式">
+              <button type="button" class="seg-btn active" data-user-sort="cores">按核数</button>
+              <button type="button" class="seg-btn" data-user-sort="mem">按内存</button>
+            </div>
+          </div>
+          <div class="users-legend-bar">
+            <span><i class="swatch-dot swatch-nv-green"></i>Slurm 计算核</span>
+            <span><i class="swatch-dot swatch-orange"></i>登录节点直跑核</span>
+            <span class="legend-tip">点击用户筛选任务</span>
+          </div>
+          <div id="users-list" class="users-list">
+            <div class="empty-state">正在加载工程师资源统计...</div>
+          </div>
+        </aside>
+
+        <!-- 实时任务明细表 -->
+        <section class="card tasks-panel">
+          <div class="panel-header tasks-panel-header">
+            <div class="panel-title-wrap">
+              <h2>跑什么任务</h2>
+              <span id="tasks-filtered-summary" class="count-chip num">0 / 0</span>
+            </div>
+            <div class="search-box">
+              <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="task-search-input"
+                placeholder="搜索用户、Job ID / PID、任务名、路径、命令..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="button" id="btn-clear-search" class="search-clear hidden" title="清空搜索" aria-label="清空搜索">×</button>
+            </div>
+          </div>
+
+          <!-- 多维过滤栏 -->
+          <div class="filter-toolbar">
+            <div class="status-tabs" id="status-tabs" role="tablist" aria-label="按来源与状态筛选">
+              <button type="button" class="tab-btn active" data-tab="all" role="tab" aria-selected="true">
+                全部任务 <span class="tab-count num" id="tab-count-all">0</span>
+              </button>
+              <button type="button" class="tab-btn" data-tab="slurm_running" role="tab" aria-selected="false">
+                Slurm 运行中 <span class="tab-count num" id="tab-count-running">0</span>
+              </button>
+              <button type="button" class="tab-btn" data-tab="slurm_pending" role="tab" aria-selected="false">
+                Slurm 排队中 <span class="tab-count num" id="tab-count-pending">0</span>
+              </button>
+              <button type="button" class="tab-btn" data-tab="login" role="tab" aria-selected="false">
+                登录节点直跑 <span class="tab-count num" id="tab-count-login">0</span>
+              </button>
+            </div>
+
+            <div class="tool-filter-row" id="tool-filter-bar" aria-label="按工具类型筛选">
+              <!-- 动态生成工具胶囊 -->
+            </div>
+          </div>
+
+          <!-- 当前激活筛选标签栏 -->
+          <div id="active-filters-bar" class="active-filters-bar hidden">
+            <span class="active-filters-label">当前筛选:</span>
+            <div id="active-filters-chips" class="active-filters-chips"></div>
+            <button type="button" id="btn-reset-filters" class="btn-link">清除全部筛选</button>
+          </div>
+
+          <!-- 任务明细表格 -->
+          <div class="table-wrap">
+            <table class="tasks-table" id="tasks-table">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="user" style="width: 128px;">
+                    <button type="button" class="th-btn">用户 <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable" data-sort="node_id" style="width: 138px;">
+                    <button type="button" class="th-btn">节点 / ID <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable" data-sort="state" style="width: 120px;">
+                    <button type="button" class="th-btn">状态 <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable" data-sort="tool_category" style="width: 124px;">
+                    <button type="button" class="th-btn">工具类型 <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable" data-sort="name">
+                    <button type="button" class="th-btn">任务与内容 <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable th-right" data-sort="cores" style="width: 104px;">
+                    <button type="button" class="th-btn th-btn-right">占用 Core <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable th-right" data-sort="mem_mb" style="width: 156px;">
+                    <button type="button" class="th-btn th-btn-right">内存 <span class="sort-arrow"></span></button>
+                  </th>
+                  <th class="sortable th-right" data-sort="elapsed_sec" style="width: 118px;">
+                    <button type="button" class="th-btn th-btn-right">已运行 / 时限 <span class="sort-arrow"></span></button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="tasks-tbody">
+                <tr>
+                  <td colspan="8" class="table-empty-cell">正在加载任务明细...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

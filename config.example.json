@@ -1,0 +1,8 @@
+{
+  "ssh_target": "your-ssh-alias-or-user@host",
+  "host": "127.0.0.1",
+  "port": 8765,
+  "interval": 30,
+  "recommend_ratio": 0.4,
+  "custom_tool_patterns": {}
+}
